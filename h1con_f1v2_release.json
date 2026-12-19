@@ -1,0 +1,24 @@
+{
+  "release": "H1CONF1-V2",
+  "date": "2026-12-19",
+  "mode": "PAPER_ONLY / READ_ONLY - no broker orders",
+  "main_policy": "H1CON_F1TP30_V1",
+  "main_rule": "Unchanged: H1_con_cool signal on each newly closed M15 bar, no AI, filter F1 (last closed H1 close on the trend side of H1 EMA50), TP 30.0 / SL 12.0, one position.",
+  "main_additions": "Every main entry records regime = Choppiness Index 14 on closed H1 bars and the F1B weight (0.5 when CHOP >= 50, else 1.0). Information only; F1B is not traded.",
+  "shadow_policy": "B2_NR4_V1",
+  "shadow_rule": "NY day 17:00-17:00 ET. If the previous day's range (from H4 bars) is smaller than each of the 3 days before it (NR4): buy stop = day open + stretch, sell stop = day open - stretch, stretch = 10-day mean of min(high-open, open-low) (Crabel). Day open = first M5 bar of the day. First touch is the trade (BUY at ask / SELL at bid), one per day, SL = day open, risk must be >= 8.0, exit at SL or 16:55 ET. No TP. Separate paper book; never affects the main decision.",
+  "combined_score": "F1B + B2x1.5 = F1 trades in R x F1B weight + B2 trades in R x 1.5 (1R = $12). Scored from the two real paper books, not a third book.",
+  "promotion_rule": "After >= 2 months and >= 10 B2 trades: if F1B + B2x1.5 has R/month above F1 and max DD not above F1, the dashboard shows PROMOTE_CANDIDATE. Switching the main system stays the user's decision.",
+  "retired": "H1CON_RAW_V1 shadow. An open RAW shadow trade at install is kept in state 'raw_tail' and exits on its own TP/SL; its history stays in the events table.",
+  "stability": [
+    "Exit first seen after a feed hole longer than 10 minutes inside market hours is recorded at the TP/SL level (flag LEVEL_AFTER_DATA_GAP, first quote kept).",
+    "Validator accepts a quote up to 15 s ahead of the VPS clock (VPS clock drift of 14-16 Dec stopped the feed).",
+    "Feed health (accepted/rejected payloads, last reject reason, quote age, EA sender info) in /health, runtime/feed_health.json, Supabase and the dashboard.",
+    "Audit export reads SQLite in one read transaction instead of VACUUM INTO (fast, consistent).",
+    "WAIT result setup_mode label fixed to H1CON_RSI_F1_TP30.",
+    "Drawdown monitor on a $1000 paper account: warn at 20 percent, alert at 30 percent (alert only)."
+  ],
+  "ea": "mt5/AI_DataSender.mq5 2.11 (optional manual update): tolerates 15 s clock skew with a warning, logs why it is not sending once a minute, sends a 'sender' status block. The server works with 2.10 unchanged.",
+  "events": {"main": ["ENTRY", "EXIT", "H1CON_SIGNAL_BUSY", "H1CON_SIGNAL_FILTERED"], "shadow": ["SHADOW_ENTRY", "SHADOW_EXIT", "B2_DAY_PLAN", "B2_SKIPPED"]},
+  "evidence_note": "Research 19 Dec 2026 on about 3 years of bars, R units (1R = SL): F1 +2.71 R/month, DD 24.2R, R/DD 4.2; F1B + B2x1.5 +5.20 R/month, DD 24.4R, R/DD 8.0, t 3.48 (passes the strict 3.3 line). Unseen live data 16-19 Dec: F1 -1.02R, F1B + B2x1.5 +0.44R (3 trades) - too few to judge. Replay of B2 on recorded live quotes 19 Oct - 19 Dec: 9 trades +11.97R. Many variants were tried before choosing B2, so live results may be smaller than measured."
+}

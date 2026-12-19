@@ -209,7 +209,7 @@ def test_duplicate_tick_storable_state_and_daily_report(tmp_path, force_buy):
 
 
 def test_live_server_no_longer_runs_h1con_ai(tmp_path, monkeypatch):
-    """H1CON_AI_V1 is retired from live (main H1CON_F1TP30_V1, shadow H1CON_RAW_V1); its code stays for rollback."""
+    """H1CON_AI_V1 is retired from live (main H1CON_F1TP30_V1, shadow B2_NR4_V1 since V2); its code stays for rollback."""
     from data_feed import hybrid_feed, live_server
     from tests.test_hybrid import NOW as FEED_NOW, feed
     monkeypatch.setattr(live_server, 'RUNTIME', tmp_path)
@@ -218,6 +218,6 @@ def test_live_server_no_longer_runs_h1con_ai(tmp_path, monkeypatch):
     output = live_server.analyze(feed())
     assert output['status'] == 'PROCESSED'
     assert output['decision']['diagnostics']['policy'] == 'H1CON_F1TP30_V1'
-    assert output['decision']['diagnostics']['shadow_policy'] == 'H1CON_RAW_V1' != POLICY
+    assert output['decision']['diagnostics']['shadow_policy'] == 'B2_NR4_V1' != POLICY
     assert output['decision']['diagnostics']['component_policy'] == 'CONTEXTUAL_REACTION_V5'
     assert output['decision']['execution_mode'] == 'PAPER_ONLY'

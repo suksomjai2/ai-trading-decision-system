@@ -6,7 +6,8 @@ from data_feed.mt5_bridge import MT5Bridge
 from data_feed.pipeline import MarketDataPipeline
 from core.feature_engine import FeatureEngine
 from core.market_state import MarketState
-from core.h1con_f1_policy import H1ConF1, POLICY, SHADOW_POLICY
+from core.h1con_v2_policy import H1ConF1V2, POLICY, SHADOW_POLICY
+from data_feed import feed_health
 
 
 RUNTIME = Path(__file__).resolve().parents[1] / "runtime"
@@ -14,9 +15,10 @@ RUNTIME = Path(__file__).resolve().parents[1] / "runtime"
 bridge = MT5Bridge()
 feature_engine = FeatureEngine()
 market_state = MarketState()
-# Live paper decision policy H1CON_F1TP30_V1 (no AI, F1 filter, TP30/SL12) with H1CON_RAW_V1 as shadow;
-# the V5 engine runs inside it for audit/legacy only.
-session_policy = H1ConF1()
+# Live paper decision policy H1CON_F1TP30_V1 (no AI, F1 filter, TP30/SL12, unchanged) with B2_NR4_V1 as shadow
+# (H1CON F1 V2 package); the V5 engine runs inside it for audit/legacy only.
+session_policy = H1ConF1V2()
+RELEASE = "H1CONF1-V2"
 
 
 _store = None
@@ -49,7 +51,9 @@ def analyze(payload):
     try:
         validate(payload)
     except (ValueError, KeyError, TypeError) as exc:
+        feed_health.record_reject(RUNTIME, payload, str(exc))
         return {"status": "REJECTED", "reason": str(exc), "decision": None}
+    feed_health.record_accept(RUNTIME, payload)
     if _store is None:
         _store = StateStore(RUNTIME / "engine.sqlite3")
     decision = _store.process(payload["symbol"], lambda state: session_policy.process(state, payload))
@@ -111,7 +115,9 @@ class Handler(BaseHTTPRequestHandler):
                 "status": "OK",
                 "mode": "READ_ONLY",
                 "policy": POLICY,
-                "shadow_policy": SHADOW_POLICY
+                "shadow_policy": SHADOW_POLICY,
+                "release": RELEASE,
+                "feed": feed_health.summary()
             }
             self.send_json(200, response)
             return

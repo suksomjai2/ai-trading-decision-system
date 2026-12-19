@@ -147,7 +147,7 @@ def test_store_reports_and_comparison(tmp_path, force_buy):
 
 
 def test_live_server_runs_f1_policy_raw_is_shadow(tmp_path, monkeypatch):
-    """H1CON_RAW_V1 is no longer the main live policy (H1CON_F1TP30_V1 is); it runs as the shadow."""
+    """H1CON_RAW_V1 is no longer live: H1CON_F1TP30_V1 is the main and, since V2, B2_NR4_V1 is the shadow."""
     from data_feed import hybrid_feed, live_server
     from tests.test_hybrid import NOW as FEED_NOW, feed
     monkeypatch.setattr(live_server, 'RUNTIME', tmp_path)
@@ -156,7 +156,7 @@ def test_live_server_runs_f1_policy_raw_is_shadow(tmp_path, monkeypatch):
     output = live_server.analyze(feed())
     assert output['status'] == 'PROCESSED'
     d = output['decision']['diagnostics']
-    assert d['policy'] == 'H1CON_F1TP30_V1' and d['shadow_policy'] == POLICY
+    assert d['policy'] == 'H1CON_F1TP30_V1' and d['shadow_policy'] == 'B2_NR4_V1' != POLICY
     assert d['component_policy'] == 'CONTEXTUAL_REACTION_V5' and output['decision']['execution_mode'] == 'PAPER_ONLY'
 
 
@@ -178,7 +178,7 @@ def test_dashboard_feed_hours_and_names():
     assert not open_(utc(2026, 11, 1, 23, 30))       # Sunday 18:30 New York (feed starts ~21:00)
     assert not open_(utc(2026, 10, 28, 21, 0))       # Wed 17:00 EDT (summer time) -> daily break
     assert open_(utc(2026, 10, 28, 23, 30))          # Wed 19:30 EDT -> open
-    assert "MAIN_POLICY = \"H1CON_F1TP30_V1\"" in src and "SHADOW_POLICY = \"H1CON_RAW_V1\"" in src
+    assert "MAIN_POLICY = \"H1CON_F1TP30_V1\"" in src and "\nSHADOW_POLICY = \"B2_NR4_V1\"" in src
 
 
 def test_store_uses_wal_and_export_includes_shadow_trades(tmp_path, force_buy):

@@ -30,7 +30,7 @@ st.markdown('<style>\n.v3-hero{display:flex;align-items:center;justify-content:s
 photo_html = '<div class="v3-photos">' + ''.join(
     f'<img class="v3-photo" src="data:image/jpeg;base64,{photo}" alt="ภาพประจำ dashboard">'
     for photo in photos if photo) + '</div>'
-st.markdown(f'<section class="v3-hero"><div><span class="v3-label">AI TRADING · H1CON_F1TP30_V1</span><h1>AI Trading<br>Decision System</h1><p>XAUUSD · H4 / H1 / M15 / M5</p><p>ระบบหลัก: H1CON + F1 · TP30/SL12 · Shadow: H1CON TP/SL 12</p><p>ข้อมูล MT5 · ประเมินด้วย Python · PAPER ONLY</p></div>{photo_html}</section>', unsafe_allow_html=True)
+st.markdown(f'<section class="v3-hero"><div><span class="v3-label">AI TRADING · H1CON_F1TP30_V1 · V2</span><h1>AI Trading<br>Decision System</h1><p>XAUUSD · H4 / H1 / M15 / M5</p><p>ระบบหลัก: H1CON + F1 · TP30/SL12 · Shadow: B2 NR4 + Crabel stretch</p><p>ข้อมูล MT5 · ประเมินด้วย Python · PAPER ONLY</p></div>{photo_html}</section>', unsafe_allow_html=True)
 
 
 def fetch_latest():
@@ -73,7 +73,8 @@ def fetch_latest():
 
 
 MAIN_POLICY = "H1CON_F1TP30_V1"
-SHADOW_POLICY = "H1CON_RAW_V1"
+SHADOW_POLICY = "B2_NR4_V1"
+OLD_SHADOW_POLICY = "H1CON_RAW_V1"
 
 
 def _nth_sunday(year, month, n):
@@ -126,8 +127,12 @@ def show_system_banner(diagnostics):
         since_text = datetime.fromtimestamp(since, bangkok).strftime("%d/%m/%Y %H:%M") if since else "—"
         st.success(f"✅ ระบบหลัก: **{MAIN_POLICY}** — H1CON ไม่มี AI + ตัวกรอง F1 (ปิด H1 ล่าสุดต้องอยู่ฝั่งเทรนด์ของ EMA50), TP 30 / SL 12, ถือครั้งละไม้ "
                    f"• เริ่มใช้ตั้งแต่ {since_text} น.")
-        st.info(f"🔍 Shadow: **{SHADOW_POLICY}** — H1CON ไม่มี AI เข้าทุกสัญญาณ TP/SL 12 (ระบบหลักเดิม) จำลองคู่ขนาน "
-                "ไม่มีผลต่อการตัดสินใจของระบบหลัก")
+        shadow = diagnostics.get("shadow_policy")
+        if shadow == SHADOW_POLICY:
+            st.info(f"🔍 Shadow: **{SHADOW_POLICY}** — B2: วันก่อนหน้าแคบสุดใน 4 วัน (NR4) → ตั้ง stop ที่ราคาเปิดวัน ± stretch "
+                    "(เฉลี่ย 10 วัน), ไม้แรกที่แตะคือไม้ของวัน, SL = ราคาเปิดวัน (≥ 8), ออก 16:55 ET • จำลองคู่ขนาน ไม่มีผลต่อระบบหลัก")
+        else:
+            st.warning(f"Shadow บน VPS ยังเป็น {shadow or 'N/A'} (แพ็ก V2 จะเปลี่ยนเป็น {SHADOW_POLICY})")
     else:
         st.error(f"ระบบบน VPS ยังรายงาน policy = {policy or 'N/A'} (ยังไม่ใช่ {MAIN_POLICY}) — การอัปเกรดยังไม่สมบูรณ์")
 
@@ -142,7 +147,9 @@ def show_compare(report):
     if since:
         st.caption("ตั้งแต่เวลาไทย " + datetime.fromisoformat(since).astimezone(timezone(timedelta(hours=7))).strftime("%d/%m/%Y %H:%M"))
     cols = st.columns(2)
-    for col, key, title in ((cols[0], "main", "ระบบหลัก · H1CON + F1 · TP30/SL12"), (cols[1], "shadow", "Shadow · H1CON TP/SL 12")):
+    shadow_title = ("Shadow · B2 NR4 (ไม่มี TP · 'TP' = ออกตามเวลาแบบกำไร)" if ((report.get("systems") or {}).get("shadow") or {}).get("policy") == SHADOW_POLICY
+                    else "Shadow · H1CON TP/SL 12")
+    for col, key, title in ((cols[0], "main", "ระบบหลัก · H1CON + F1 · TP30/SL12"), (cols[1], "shadow", shadow_title)):
         v = (report.get("systems") or {}).get(key) or {}
         with col:
             st.markdown(f"**{title}** (`{v.get('policy', 'N/A')}`)")
@@ -233,6 +240,104 @@ def show_paper_report(report, title="ออเดอร์จำลองรอ�
                "ข้อมูลขาดรวมถึงช่วงที่ไม่ทราบราคา Ask ย้อนหลัง จึงไม่คำนวณ Win rate จากรายการเหล่านี้")
 
 
+def show_feed_health(health, quote_time):
+    """Why quotes may not be processed (server rejections, EA warnings, VPS clock skew)."""
+    if not health or health.get("status") != "OK":
+        return
+    now = datetime.now(timezone.utc).timestamp()
+    sender = health.get("sender") or {}
+    last_acc, last_rej = health.get("last_accept_utc"), health.get("last_reject_utc")
+    if last_rej and (not last_acc or last_rej > last_acc) and now - last_rej < 600:
+        age = health.get("last_reject_quote_age_seconds")
+        extra = ""
+        if isinstance(age, (int, float)) and age < 0:
+            extra = f" • เวลาราคาล่ำหน้านาฬิกา VPS {abs(age):.1f} วินาที → ตรวจ/ซิงก์นาฬิกา VPS (w32tm /resync)"
+        st.error(f"⚠️ VPS ปฏิเสธราคาจาก MT5 ล่าสุด: {health.get('last_reject_reason')}{extra}")
+    if sender.get("warning"):
+        st.warning(f"EA {sender.get('ea_version', '')}: {sender.get('warning')} (อายุราคาที่ EA เห็น {sender.get('age_seconds')} วินาที)")
+    with st.expander("สถานะการรับราคา (EA → VPS)", expanded=False):
+        bangkok = timezone(timedelta(hours=7))
+        t = lambda v: datetime.fromtimestamp(v, bangkok).strftime("%d/%m %H:%M:%S") if v else "—"
+        st.write("**รับแล้ว / ปฏิเสธ (ตั้งแต่เปิด server):**", health.get("accepted", 0), "/", health.get("rejected", 0),
+                 "| **รับล่าสุด:**", t(last_acc), "| **ปฏิเสธล่าสุด:**", t(last_rej), health.get("last_reject_reason") or "")
+        st.write("**อายุราคาตอนรับ (วินาที):**", health.get("last_quote_age_seconds"),
+                 "| **EA:**", sender.get("ea_version") or "2.10 (ยังไม่ส่งข้อมูลสถานะ)")
+        if health.get("rejects_by_reason"):
+            st.json(health.get("rejects_by_reason"))
+
+
+def show_b2_status(diagnostics):
+    b2 = (diagnostics or {}).get("b2")
+    if not b2:
+        return
+    st.divider()
+    st.subheader("Shadow B2 วันนี้ · NR4 + Crabel stretch")
+    labels = {"NR4_ARMED": "วันนี้เป็นวัน NR4 — รอราคาแตะ stop", "NOT_NR4_DAY": "วันนี้ไม่ใช่วัน NR4 (ไม่เทรด)",
+              "IN_TRADE": "มีไม้เปิดอยู่", "DONE_TODAY": "ปิดไม้ของวันนี้แล้ว", "NO_BREAKOUT_TODAY": "ไม่แตะ stop ภายใน 16:55 ET",
+              "SKIPPED_MIN_SL": "ข้าม: SL แคบกว่า 8", "SKIPPED_TOUCHED_BEFORE_FEED": "ข้าม: แตะ stop ก่อนราคาเริ่มส่ง",
+              "WAIT_FIRST_M5_BAR": "รอแท่ง M5 แรกของวัน", "INSUFFICIENT_H4_HISTORY": "ประวัติ H4 ไม่พอ", "WAIT_PLAN": "รอแผนวันใหม่"}
+    a, b, c = st.columns(3)
+    a.metric("วัน NY", b2.get("day") or "—")
+    b.metric("สถานะ", labels.get(b2.get("status"), b2.get("status") or "—"))
+    c.metric("NR4", "ใช่" if b2.get("nr4") else "ไม่ใช่" if b2.get("nr4") is False else "—")
+    lv = b2.get("levels") or {}
+    st.write("**ช่วงวันก่อน:**", price(b2.get("prev_range")), "| **แคบสุดของ 3 วันก่อนหน้า:**", price(b2.get("min_range_3_before")),
+             "| **stretch:**", price(b2.get("stretch")), "| **ราคาเปิดวัน:**", price(b2.get("open")),
+             "| **Buy stop / Sell stop:**", price(lv.get("buy_stop")), "/", price(lv.get("sell_stop")))
+    pos = b2.get("position")
+    if pos:
+        st.write("**ไม้ B2:**", pos.get("side"), "| เข้า", price(pos.get("entry_price")), "| SL", price(pos.get("sl")),
+                 "| ความเสี่ยง", price(pos.get("risk")), "| ออกตามเวลา",
+                 datetime.fromtimestamp(pos["time_exit"], timezone(timedelta(hours=7))).strftime("%d/%m %H:%M") if pos.get("time_exit") else "—")
+    regime = (diagnostics or {}).get("regime_now") or {}
+    if regime.get("chop14_h1") is not None:
+        st.caption(f"ตลาดตอนนี้ (Choppiness 14 H1): {regime['chop14_h1']:.1f} → "
+                   + ("แกว่งในกรอบ (F1B นับครึ่งความเสี่ยง)" if regime.get("market") == "RANGING" else "มีเทรนด์ (F1B นับเต็ม)"))
+
+
+def show_contest(report):
+    st.divider()
+    st.subheader("เทียบระบบเป็น R · F1 / B2 / F1B + B2×1.5 · ทุนจำลอง $1,000")
+    if not report or report.get("status") != "OK":
+        st.info("ยังไม่มีข้อมูลเทียบ V2 (รอติดตั้งแพ็ก V2 หรือรอไม้แรก)")
+        return
+    since = report.get("since_utc")
+    if since:
+        st.caption("ตั้งแต่ติดตั้ง V2 เวลาไทย " + datetime.fromisoformat(since).astimezone(timezone(timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
+                   + f" • {report.get('months', 0):.2f} เดือน • 1R = ${report.get('r_dollars', 12):.0f} (SL 12 ที่ 0.01 lot)")
+    systems = report.get("systems") or {}
+    rows = []
+    for key in ("F1", "B2", "F1B_B2x1.5"):
+        v = systems.get(key) or {}
+        rows.append({"ระบบ": v.get("label", key), "ไม้": v.get("trades", 0), "ชนะ": v.get("wins", 0),
+                     "รวม R": v.get("total_r"), "R/เดือน": v.get("r_per_month"), "รวม $": v.get("total_usd"),
+                     "DD สูงสุด R": v.get("max_dd_r"), "DD สูงสุด %": v.get("max_dd_pct"),
+                     "DD ตอนนี้ %": v.get("current_dd_pct"), "R/DD": v.get("r_per_dd")})
+    st.dataframe(rows, hide_index=True)
+    for key in ("F1", "F1B_B2x1.5"):
+        v = systems.get(key) or {}
+        if v.get("dd_level") == "ALERT":
+            st.error(f"🚨 {v.get('label')}: DD ตอนนี้ {v.get('current_dd_pct')}% ของทุน $1,000 (เกณฑ์ {report.get('dd_alert_pct'):.0f}%) — PAPER: แจ้งเตือนเท่านั้น")
+        elif v.get("dd_level") == "WARN":
+            st.warning(f"⚠️ {v.get('label')}: DD ตอนนี้ {v.get('current_dd_pct')}% ของทุน $1,000 (เตือนที่ {report.get('dd_warn_pct'):.0f}%)")
+    promo = report.get("promotion") or {}
+    labels = {"COLLECTING": "กำลังเก็บข้อมูล", "KEEP_F1": "ข้อมูลพอแล้ว — F1 ยังดีกว่า/DD ต่ำกว่า คงระบบหลักเดิม",
+              "PROMOTE_CANDIDATE": "ข้อมูลพอแล้ว — F1B + B2×1.5 ผ่านเกณฑ์ เสนอพิจารณาเปลี่ยนระบบหลัก (ต้องให้ผู้ใช้อนุมัติ)"}
+    st.write("**เกณฑ์เปลี่ยนระบบหลัก:**", labels.get(promo.get("status"), promo.get("status")),
+             f"| เดือน {promo.get('months', 0):.2f}/2 | ไม้ B2 {promo.get('b2_trades', 0)}/10")
+    st.caption("F1B + B2×1.5 คำนวณจากไม้จริงของ F1 (ครึ่งความเสี่ยงเมื่อ Choppiness 14 H1 ≥ 50) และ B2 (ไม้ละ 1.5R) "
+               "ไม่ได้เปิดไม้จริงแยก • B2 ที่เข้าหลังช่วงข้อมูลขาดไม่นับ • PAPER ONLY")
+    trades = report.get("trades") or []
+    if trades:
+        bangkok = timezone(timedelta(hours=7))
+        t = lambda v: datetime.fromisoformat(v).astimezone(bangkok).strftime("%d/%m %H:%M") if v else "—"
+        with st.expander("ไม้ที่ปิดแล้ว (ล่าสุด 40)", expanded=False):
+            st.dataframe([{"ระบบ": "F1" if x["policy"] == MAIN_POLICY else "B2", "ฝั่ง": x["side"], "เข้า": t(x["entry_time_utc"]),
+                           "ออก": t(x["exit_time_utc"]), "ผล": x.get("outcome"), "R": x["r"],
+                           "น้ำหนักใน F1B+B2×1.5": x.get("weight_combined"), "R ในชุดรวม": x.get("r_combined"),
+                           "CHOP14": x.get("chop14_h1"), "หลักฐาน": x.get("evidence")} for x in trades], hide_index=True)
+
+
 def show_post_sl(report):
     st.divider()
     st.subheader('ติดตามหลัง SL · จนปิดแท่ง M5')
@@ -304,6 +409,7 @@ def dashboard():
     st.success("Connected to Supabase — saved MT5 data loaded")
     show_system_banner(decision.get("diagnostics"))
     show_feed_alert((snapshot.get("quote") or {}).get("time"))
+    show_feed_health(snapshot.get("feed_health"), (snapshot.get("quote") or {}).get("time"))
 
     hybrid = decision.get("execution_mode") == "PAPER_ONLY"
     if age > (120 if hybrid else 20 * 60):
@@ -353,7 +459,7 @@ def dashboard():
                               "FILTERED_F1": "F1 ตัดออก (ราคาอยู่ผิดฝั่ง EMA50)"}.get(signal.get("status"), signal.get("status")),
                              "| **AI ให้โอกาส (ข้อมูลเท่านั้น):**", f"{p*100:.1f}%" if isinstance(p, (int, float)) else "N/A",
                              "| **Shadow:**", {"SHADOW_ENTERED": "เข้าไม้",
-                                              "SHADOW_BUSY": "มีไม้เปิดอยู่"}.get(signal.get("shadow_status"), signal.get("shadow_status") or "—"))
+                                              "SHADOW_BUSY": "มีไม้เปิดอยู่"}.get(signal.get("shadow_status"), signal.get("shadow_status") or "แยกระบบ (B2)"))
                     f1 = signal.get("f1") or {}
                     if f1:
                         st.write("**F1:** ปิด H1 ล่าสุด", price(f1.get("h1_close")), "| EMA50", price(f1.get("h1_ema50")),
@@ -362,8 +468,19 @@ def dashboard():
                 if book.get("policy") and book.get("policy") != MAIN_POLICY:
                     st.write("**ไม้ที่ถือ:** ไม้เดิมก่อนอัปเกรด (" + str(book.get("policy")) + ") ถือจนปิดตาม TP/SL เดิม")
                 sp = diagnostics.get("shadow_position") or {}
-                st.write("**ไม้ของ Shadow (H1CON TP/SL 12):**", sp.get("side") or "ไม่มี",
-                         ("| เข้า " + price(sp.get("entry_price")) + " | TP " + price(sp.get("tp")) + " | SL " + price(sp.get("sl"))) if sp else "")
+                if diagnostics.get("shadow_policy") == SHADOW_POLICY:
+                    st.write("**ไม้ของ Shadow (B2):**", sp.get("side") or "ไม่มี",
+                             ("| เข้า " + price(sp.get("entry_price")) + " | SL " + price(sp.get("sl"))) if sp else "")
+                    tail = diagnostics.get("raw_tail_position") or {}
+                    if tail:
+                        st.write("**ไม้ shadow เดิม (H1CON_RAW_V1) ที่ยังไม่ปิด:**", tail.get("side"), "| TP", price(tail.get("tp")), "| SL", price(tail.get("sl")))
+                else:
+                    st.write("**ไม้ของ Shadow (H1CON TP/SL 12):**", sp.get("side") or "ไม่มี",
+                             ("| เข้า " + price(sp.get("entry_price")) + " | TP " + price(sp.get("tp")) + " | SL " + price(sp.get("sl"))) if sp else "")
+                rg = (book.get("regime") or {}) if book else {}
+                if rg.get("chop14_h1") is not None:
+                    st.write("**ไม้หลักเข้าในตลาด:**", "แกว่ง" if rg.get("market") == "RANGING" else "มีเทรนด์",
+                             f"(CHOP14 {rg['chop14_h1']:.1f} · น้ำหนัก F1B {rg.get('f1b_weight')})")
                 st.caption("ข้อมูล V5 ด้านล่าง (selection / candidate) เป็นข้อมูลวิจัย ไม่ใช่ตัวตัดสินเข้าไม้")
             elif diagnostics.get("policy") == "H1CON_RAW_V1":
                 st.caption("H1CON_RAW_V1 (ระบบหลักเดิม): เข้าทุกสัญญาณของ H1_con_cool • TP/SL 12.0 • ไม่มี AI กรอง • ถือได้ครั้งละไม้")
@@ -444,10 +561,14 @@ def dashboard():
     col4.metric("Paper target price" if hybrid else "Target price", price(target.get("target_price")))
     col5.metric("Paper invalidation price" if hybrid else "Invalidation price", price(target.get("invalid_price")))
 
+    show_contest(snapshot.get("system_contest"))
+    show_b2_status(decision.get("diagnostics"))
     show_compare(snapshot.get("system_compare"))
     show_paper_report(snapshot.get("paper_report_session"))
+    shadow_now = (decision.get("diagnostics") or {}).get("shadow_policy")
     show_paper_report(snapshot.get("shadow_report_session"),
-                      "Shadow · H1CON TP/SL 12 (H1CON_RAW_V1) · ออเดอร์จำลองรอบปัจจุบัน · ไม่มีผลต่อระบบหลัก")
+                      ("Shadow · B2 NR4 (B2_NR4_V1)" if shadow_now == SHADOW_POLICY else "Shadow · H1CON TP/SL 12 (H1CON_RAW_V1)")
+                      + " · ออเดอร์จำลองรอบปัจจุบัน · ไม่มีผลต่อระบบหลัก")
     show_post_sl(snapshot.get("post_sl_research"))
     with st.expander('ประวัติเหตุผล setup: ต้นกำเนิด → ระหว่างรอ → ตอนเข้า',expanded=False):
         report=snapshot.get('setup_lifecycle') or {}

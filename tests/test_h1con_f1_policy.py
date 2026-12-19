@@ -184,7 +184,9 @@ def test_store_reports_and_comparison(tmp_path, force_buy):
     assert cmp_['systems']['shadow']['policy'] == SHADOW_POLICY and cmp_['systems']['shadow']['net_price_move'] == pytest.approx(12.1)
 
 
-def test_live_server_runs_f1_policy_with_raw_shadow(tmp_path, monkeypatch):
+def test_live_server_runs_f1_main_with_b2_shadow(tmp_path, monkeypatch):
+    """V2: the live main policy is still H1CON_F1TP30_V1; the shadow is now B2_NR4_V1 (H1CON_RAW_V1 retired)."""
+    from core.h1con_v2_policy import H1ConF1V2
     from data_feed import hybrid_feed, live_server
     from tests.test_hybrid import NOW as FEED_NOW, feed
     monkeypatch.setattr(live_server, 'RUNTIME', tmp_path)
@@ -193,15 +195,16 @@ def test_live_server_runs_f1_policy_with_raw_shadow(tmp_path, monkeypatch):
     output = live_server.analyze(feed())
     assert output['status'] == 'PROCESSED'
     d = output['decision']['diagnostics']
-    assert d['policy'] == POLICY and d['shadow_policy'] == SHADOW_POLICY
+    assert d['policy'] == POLICY and d['shadow_policy'] == 'B2_NR4_V1'
     assert d['component_policy'] == 'CONTEXTUAL_REACTION_V5' and output['decision']['execution_mode'] == 'PAPER_ONLY'
-    assert live_server.POLICY == POLICY and isinstance(live_server.session_policy, H1ConF1)
+    assert live_server.POLICY == POLICY and isinstance(live_server.session_policy, H1ConF1V2)
 
 
 def test_dashboard_names():
     import pathlib
     src = (pathlib.Path(__file__).resolve().parents[1] / 'streamlit_app.py').read_text(encoding='utf-8')
-    assert 'MAIN_POLICY = "H1CON_F1TP30_V1"' in src and 'SHADOW_POLICY = "H1CON_RAW_V1"' in src
+    assert 'MAIN_POLICY = "H1CON_F1TP30_V1"' in src and '\nSHADOW_POLICY = "B2_NR4_V1"' in src
+    assert 'OLD_SHADOW_POLICY = "H1CON_RAW_V1"' in src
     assert 'FILTERED_F1' in src
 
 
@@ -217,7 +220,7 @@ def test_export_names_f1(tmp_path, force_buy):
     store.process('XAUUSD', lambda s: h.process(s, later(p, 30, 140.6, 141.1)))
     day = datetime.fromtimestamp(NOW, THAI).strftime('%Y-%m-%d')
     path = export_audit(root, day, day, tmp_path / 'out', now=datetime.fromtimestamp(NOW + 3600, timezone.utc))
-    assert path.name.startswith('AITrading-H1CONF1-Audit-')
+    assert path.name.startswith('AITrading-H1CONF1V2-Audit-')
     with zipfile.ZipFile(path) as z:
         assert [t['policy'] for t in json.loads(z.read('shadow_trades.json'))] == [SHADOW_POLICY]
         assert [t['policy'] for t in json.loads(z.read('trades.json'))] == [POLICY]

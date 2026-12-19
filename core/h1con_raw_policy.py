@@ -37,7 +37,26 @@ def _quote_exit(trade, now, bid, ask, previous_quote):
                'TP_TOUCHED' if s * (px - trade['tp']) >= 0 else None)
     if outcome:
         trade.update(outcome=outcome, exit_time=now, exit_observed_price=px, outcome_evidence='OBSERVED_QUOTE')
+        _gap_fill(trade, outcome, now, px, previous_quote)
     return outcome
+
+
+DATA_HOLE_SECONDS = 600
+
+
+def _gap_fill(trade, outcome, now, px, previous_quote):
+    """An exit first seen after a hole in the feed while the market was open (e.g. MT5 or the VPS clock stopped
+    the sender) is recorded at its TP/SL level: a broker order would have filled there, not at the first quote
+    after the hole. Holes made only of normal closed hours (daily break, weekend) keep the observed quote, because
+    a price gap over a real market close is a real fill. The first quote after the hole is kept for the audit."""
+    from core.market_hours import expected_feed_seconds
+    if not previous_quote or now - previous_quote <= DATA_HOLE_SECONDS:
+        return
+    if expected_feed_seconds(previous_quote, now) <= DATA_HOLE_SECONDS:
+        return
+    level = trade['sl'] if outcome == 'SL_TOUCHED' else trade['tp']
+    trade.update(exit_observed_price=level, first_quote_after_gap=px, exit_after_data_gap=True,
+                 outcome_evidence='LEVEL_AFTER_DATA_GAP')
 
 
 class H1ConRaw(H1ConAI):

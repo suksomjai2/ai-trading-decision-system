@@ -3,6 +3,9 @@ import math
 import time
 
 PERIODS = {"H4": 14400, "H1": 3600, "M15": 900, "M5": 300}
+# A quote up to 15 s "in the future" is accepted: the VPS clock drifted 7.85 s ahead of the broker once
+# (14-16 Dec 2026) and every quote was rejected. The skew is recorded by data_feed.feed_health.
+CLOCK_TOLERANCE_SECONDS = 15
 
 
 def number(value):
@@ -17,7 +20,7 @@ def validate(payload, now=None):
         raise ValueError("UNSUPPORTED_FEED")
     quote = payload["quote"]
     stamp, bid, ask = (number(quote[key]) for key in ("time", "bid", "ask"))
-    if not 0 <= now - stamp <= 30 or not 0 < bid <= ask:
+    if not -CLOCK_TOLERANCE_SECONDS <= now - stamp <= 30 or not 0 < bid <= ask:
         raise ValueError("STALE_OR_INVALID_QUOTE")
     if payload.get("bar_clock") != "UTC":
         raise ValueError("BAR_CLOCK_MUST_BE_UTC")
