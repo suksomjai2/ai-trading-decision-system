@@ -43,7 +43,7 @@ def upload_latest(previous=None):
         snapshot["system_compare"] = {"schema_version": 1, "mode": "PAPER_ONLY", "status": "REPORT_UNAVAILABLE"}
         print("SHADOW_REPORT ERROR", type(exc).__name__, flush=True)
 
-    # V2: F1 vs B2 vs "F1B + B2x1.5" in R with the $1000 drawdown monitor, and the feed health file.
+    # V3: F1 vs the three shadows (ASIA/EDGE/BREAK) in R with the $1000 drawdown monitor, and the feed health file.
     from data_feed.trade_report import build_contest
     try:
         snapshot["system_contest"] = build_contest(ROOT / "runtime" / "engine.sqlite3", now)

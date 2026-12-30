@@ -51,7 +51,7 @@ def export_audit(root,start_date,end_date,output=None,now=None):
     if start>=end:raise ValueError('No elapsed time in requested dates')
     context_start=start-timedelta(days=1)
     output=Path(output) if output else desktop();output.mkdir(parents=True,exist_ok=True)
-    name='AITrading-H1CONF1V2-Audit-'+start_date+'_'+end_date+'-'+now.astimezone(THAI).strftime('%Y%m%d-%H%M%S-%f')+'.zip'
+    name='AITrading-H1CONF1V3-Audit-'+start_date+'_'+end_date+'-'+now.astimezone(THAI).strftime('%Y%m%d-%H%M%S-%f')+'.zip'
     destination=output/name
     with tempfile.TemporaryDirectory(prefix='AITrading-audit-') as tmp:
         folder=Path(tmp)
@@ -73,7 +73,7 @@ def export_audit(root,start_date,end_date,output=None,now=None):
         dump(folder/'trades.json',relevant)
         fields=['id','side','entry_time','entry_price','tp','sl','exit_time','exit_observed_price','outcome',
                 'mfe_observed','mae_observed','policy','coverage_gap','observed_price_move','outcome_evidence',
-                'chop14_h1','f1b_weight','risk','r_multiple','combined_weight']
+                'chop14_h1','f1b_weight','d1_trend','with_d1','risk','r_multiple','combined_weight']
         with (folder/'trades.csv').open('w',encoding='utf-8-sig',newline='') as f:
             writer=csv.DictWriter(f,fields,extrasaction='ignore');writer.writeheader()
             for tr in relevant:
@@ -90,11 +90,11 @@ def export_audit(root,start_date,end_date,output=None,now=None):
             writer=csv.DictWriter(f,fields,extrasaction='ignore');writer.writeheader()
             for tr in shadow_relevant:
                 move=(1 if tr['side']=='BUY' else -1)*(tr['exit_observed_price']-tr['entry_price']) if tr.get('exit_observed_price') is not None else None
-                writer.writerow({**tr,'observed_price_move':move})
+                writer.writerow({**tr,**(tr.get('regime') or {}),'observed_price_move':move})
         dump(folder/'engine_state_at_export.json',state)
-        # V2: B2 day plans / skips, the F1-B2-combined contest and the feed health seen by the server
-        dump(folder/'b2_day_plans.json',[dict(event_id=i,**json.loads(raw)) for i,symbol,stamp,kind,raw in values
-                                         if kind in ('B2_DAY_PLAN','B2_SKIPPED') and start.timestamp()<=stamp<end.timestamp()])
+        # V3: shadow skips (+ old B2 plans), the F1-vs-shadows contest and the feed health seen by the server
+        dump(folder/'shadow_events.json',[dict(event_id=i,**json.loads(raw)) for i,symbol,stamp,kind,raw in values
+                                          if kind in ('SHADOW_SKIPPED','B2_DAY_PLAN','B2_SKIPPED') and start.timestamp()<=stamp<end.timestamp()])
         try:
             from data_feed.trade_report import build_contest
             dump(folder/'system_contest.json',build_contest(root/'runtime/engine.sqlite3',min(end.timestamp(),now.timestamp())))
@@ -134,7 +134,7 @@ def export_audit(root,start_date,end_date,output=None,now=None):
         paths=[]
         for part in ['core','data_feed']:
             paths.extend((root/part).glob('*.py'))
-        paths.extend(root/p for p in ['run_vps_server.py','streamlit_app.py','v3_release.json','v4_release.json','v5_release.json','s5b_release.json','h1con_release.json','h1con_raw_release.json','h1con_f1_release.json','h1con_f1v2_release.json','core/models/h1con_gbm_v1.json','docs/V5_ARCHITECTURE_RULES_TH.md'] if (root/p).exists())
+        paths.extend(root/p for p in ['run_vps_server.py','streamlit_app.py','v3_release.json','v4_release.json','v5_release.json','s5b_release.json','h1con_release.json','h1con_raw_release.json','h1con_f1_release.json','h1con_f1v2_release.json','h1con_f1v3_release.json','core/models/h1con_gbm_v1.json','docs/V5_ARCHITECTURE_RULES_TH.md'] if (root/p).exists())
         for p in paths:
             rel=p.relative_to(root);target=folder/'source'/rel;target.parent.mkdir(parents=True,exist_ok=True)
             raw=p.read_bytes();target.write_bytes(raw);hashes[str(rel).replace('\\','/')]=hashlib.sha256(raw).hexdigest()
@@ -148,7 +148,7 @@ def export_audit(root,start_date,end_date,output=None,now=None):
         try:
             commit=subprocess.run(['git','-C',str(root),'rev-parse','HEAD'],capture_output=True,text=True,timeout=5).stdout.strip()
         except (OSError,subprocess.TimeoutExpired):commit='UNAVAILABLE'
-        dump(folder/'metadata.json',dict(export_version='AUDIT_H1CONF1_V2',exported_utc=now.isoformat(),
+        dump(folder/'metadata.json',dict(export_version='AUDIT_H1CONF1_V3',exported_utc=now.isoformat(),
              requested_start_thai=start.isoformat(),end_exclusive_thai=end.isoformat(),context_start_thai=context_start.isoformat(),
              git_commit=commit,source_sha256=hashes,event_counts_in_requested_window=counts,
              research_status=research_status,m15_entry_veto_count=len(vetoes),continuation_veto_count=len(continuation),notes=[
@@ -160,9 +160,9 @@ def export_audit(root,start_date,end_date,output=None,now=None):
                  'No credentials, raw runtime database, browser sessions or .env files included.']))
         (folder/'START_HERE_TH.txt').write_text('เริ่มที่ metadata.json แล้วอ่าน trades.csv / trades.json\n'
               'entry_vetoes.json บันทึก setup ที่ถูกยกเลิกเพราะ M15 สวนฝั่งก่อนเข้าไม้\n'
-              'ระบบหลักคือ ENTRY/EXIT (policy H1CON_F1TP30_V1 = H1CON ไม่มี AI + ตัวกรอง F1 + TP30/SL12) คอลัมน์ chop14_h1 / f1b_weight = ค่าตลาดแกว่งตอนเข้า (ข้อมูลเท่านั้น)\n'
-              'Shadow ตั้งแต่ V2 คือ SHADOW_ENTRY/SHADOW_EXIT policy B2_NR4_V1 (NR4 + Crabel stretch, SL = ราคาเปิดวัน, ออก 16:55 ET) อยู่ใน shadow_trades.csv; ไม้ก่อน V2 เป็น H1CON_RAW_V1\n'
-              'system_contest.json = เทียบ F1 / B2 / F1B + B2x1.5 เป็น R และ $ (1R = $12) พร้อม DD เทียบทุน $1000; b2_day_plans.json = แผน NR4 รายวันและวันที่ข้าม\n'
+              'ระบบหลักคือ ENTRY/EXIT (policy H1CON_F1TP30_V1 = H1CON ไม่มี AI + ตัวกรอง F1 + TP30/SL12) คอลัมน์ chop14_h1 / f1b_weight / d1_trend / with_d1 = สภาพตลาดตอนเข้า (ข้อมูลเท่านั้น)\n'
+              'Shadow ตั้งแต่ V3 (โครงการ 9187) มี 3 ตัวใน shadow_trades.csv แยกด้วยคอลัมน์ policy: ASIA_BOX_V1 (เบรกกรอบ Asian), H1M15_EDGE_V1 (EDGE), H1BOX_M15_BREAK_V1 (BREAK); ไม้ก่อน V3 เป็น B2_NR4_V1 / H1CON_RAW_V1\n'
+              'system_contest.json = เทียบ F1 กับ shadow ทั้ง 3 เป็น R และ $ (1R = $12) พร้อม DD เทียบทุน $1000; shadow_events.json = วันที่ shadow ข้าม\n'
               'feed_health.json = จำนวนราคาที่รับ/ปฏิเสธ เหตุผลล่าสุด และอายุราคา (ใช้ตรวจปัญหานาฬิกา VPS / EA)\n'
               'H1CON_SIGNAL_FILTERED คือสัญญาณที่ F1 ตัดออก (ปิด H1 ล่าสุดอยู่ผิดฝั่ง EMA50) ระบบหลักไม่เข้า\n'
               'H1CON_SIGNAL_BUSY คือสัญญาณที่ระบบหลักไม่เข้าเพราะมีไม้เปิดอยู่; V5_CANDIDATE_* เป็นสัญญาณ V5 สำหรับวิจัย\n'

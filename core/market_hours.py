@@ -1,8 +1,10 @@
 """New York clock and the hours in which the MT5 gold feed is expected (no tz database needed).
 
 US daylight saving: 2nd Sunday of March 07:00 UTC to 1st Sunday of November 06:00 UTC (ET = UTC-4), else UTC-5.
-Feed hours, taken from the recorded feed: quotes stop at 16:58 ET and return at 19:00 ET every day; the week
-starts Sunday ~21:00 ET and ends Friday 16:58 ET. The same rule is used by the dashboard alert.
+Feed hours: quotes stop at 16:58 ET and the market reopens at 18:00 ET every day (first ticks ~18:05-18:10 ET).
+Until the V3 package the server only accepted quotes again at ~19:00 ET (it waited for a fresh closed H1 bar); V3
+accepts them from the reopen. The week ends Friday 16:58 ET; Sunday is counted from 21:00 ET (conservative, so a
+weekend price gap is never mistaken for a feed hole). The dashboard alert uses the same daily rule.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -49,7 +51,7 @@ def feed_expected(t):
         return minute >= 21 * 60
     if ny.weekday() == 4 and minute >= 16 * 60 + 55:
         return False
-    return not (16 * 60 + 55 <= minute < 19 * 60 + 5)
+    return not (16 * 60 + 55 <= minute < 18 * 60 + 5)
 
 
 def expected_feed_seconds(a, b, step=60):

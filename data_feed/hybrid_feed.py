@@ -38,7 +38,26 @@ def validate(payload, now=None):
             if stamp_bar + period > stamp + 1 or (previous is not None and stamp_bar <= previous):
                 raise ValueError("OPEN_OR_UNORDERED_CANDLE:" + tf)
             previous = stamp_bar
-        # A gap is allowed in history (weekends); the most recent close must be fresh.
-        if stamp - (bars[-1]["time"] + period) > period + 30:
-            raise ValueError("STALE_HISTORY:" + tf)
+    check_fresh_history(histories, stamp)
     return payload
+
+
+def check_fresh_history(histories, stamp):
+    """V3 (project 9187): history must be fresh, but time in which the market was closed does not count.
+    M5: the open-market time since its last bar ended must not exceed one period + 30 s.
+    H4/H1/M15: stale only if a period that has already closed contains M5 bars (= the market traded in it) but the
+    bar is missing from that timeframe. Before V3 the rule was plain clock time, so every morning after the 18:00 ET
+    reopen (and for hours after weekends/holidays) all quotes were rejected until a fresh H1/H4 bar had closed."""
+    from core.market_hours import expected_feed_seconds
+    m5 = histories["M5"]
+    m5_end = number(m5[-1]["time"]) + PERIODS["M5"]
+    if stamp - m5_end > PERIODS["M5"] + 30 and expected_feed_seconds(m5_end, stamp) > PERIODS["M5"] + 30:
+        raise ValueError("STALE_HISTORY:M5")
+    m5_starts = [number(bar["time"]) for bar in m5]
+    for tf in ("M15", "H1", "H4"):
+        period = PERIODS[tf]
+        last_end = number(histories[tf][-1]["time"]) + period
+        if stamp < last_end + period + 30:
+            continue                                   # the next bar of this timeframe may not have closed yet
+        if any(last_end <= t < last_end + period for t in m5_starts):
+            raise ValueError("STALE_HISTORY:" + tf)

@@ -6,7 +6,7 @@ from data_feed.mt5_bridge import MT5Bridge
 from data_feed.pipeline import MarketDataPipeline
 from core.feature_engine import FeatureEngine
 from core.market_state import MarketState
-from core.h1con_v2_policy import H1ConF1V2, POLICY, SHADOW_POLICY
+from core.h1con_v3_policy import H1ConF1V3, POLICY, SHADOW_POLICY
 from data_feed import feed_health
 
 
@@ -15,10 +15,11 @@ RUNTIME = Path(__file__).resolve().parents[1] / "runtime"
 bridge = MT5Bridge()
 feature_engine = FeatureEngine()
 market_state = MarketState()
-# Live paper decision policy H1CON_F1TP30_V1 (no AI, F1 filter, TP30/SL12, unchanged) with B2_NR4_V1 as shadow
-# (H1CON F1 V2 package); the V5 engine runs inside it for audit/legacy only.
-session_policy = H1ConF1V2()
-RELEASE = "H1CONF1-V2"
+# Live paper decision policy H1CON_F1TP30_V1 (no AI, F1 filter, TP30/SL12, unchanged) with three shadow paper books
+# ASIA_BOX_V1 + H1M15_EDGE_V1 + H1BOX_M15_BREAK_V1 (H1CON F1 V3 package, project 9187); the V5 engine runs inside it
+# for audit/legacy only.
+session_policy = H1ConF1V3()
+RELEASE = "H1CONF1-V3"
 
 
 _store = None

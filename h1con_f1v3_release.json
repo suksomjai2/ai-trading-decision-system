@@ -1,0 +1,20 @@
+{
+  "release": "H1CONF1-V3",
+  "project": "9187",
+  "date": "2026-12-30",
+  "mode": "PAPER_ONLY / READ_ONLY - no broker orders",
+  "main_policy": "H1CON_F1TP30_V1",
+  "main_rule": "Unchanged: H1_con_cool signal on each newly closed M15 bar, no AI, filter F1 (last closed H1 close on the trend side of H1 EMA50), TP 30.0 / SL 12.0, one position. No spread rule (user decision).",
+  "main_additions": "Every main entry records regime = CHOP14 (H1), F1B weight, d1_trend (sign of the 20-NY-day return from H4 bars) and with_d1. Information only.",
+  "shadow_policy": "ASIA_BOX_V1+H1M15_EDGE_V1+H1BOX_M15_BREAK_V1",
+  "shadows": {
+    "ASIA_BOX_V1": "Asian box = closed M5 bars 00:00-07:00 UTC of the NY day (>= 60). First M15 close outside the box in the London open (bars 07:00-07:45 UTC) or else the NY open (12:30-13:15 UTC) -> trade that way at the next quote. SL box middle (>= 8), TP edge + 1.5 x width, exit 16:55 ET, one per day.",
+    "H1M15_EDGE_V1": "Direction = H1 close vs H1 EMA50 and M15 close vs M15 EMA50 agree. Box = last 6 closed M15 bars. Each closed 1-minute bar: BUY if up and close in the bottom 25% of the box, SELL if down and in the top 25%. SL 12 / TP 30, one position.",
+    "H1BOX_M15_BREAK_V1": "Box = last 6 closed H1 bars. Direction = M15 close vs M15 EMA50. Each closed 1-minute bar: BUY if up and close in the top 25%, SELL if down and in the bottom 25%. SL 12 / TP 30, one position."
+  },
+  "shadow_notes": "1-minute bars are built from the EA quotes (about every 5 s); the EA is unchanged. Every shadow entry records CHOP14 for a later trending-vs-ranging study.",
+  "retired": "B2_NR4_V1 shadow. An open B2 trade at install is kept in state 'b2_tail' and exits by the B2 rules; its history stays in the events table.",
+  "feed_fix": "History freshness no longer counts closed-market time: M5 needs one period + 30 s of open-market time; H4/H1/M15 are stale only if a closed period with M5 bars is missing. Quotes are accepted from the 18:00 ET reopen instead of ~19:00 ET (and minutes, not hours, after weekends/holidays). Rejected quotes were never stored, so this cannot be replayed; accepted-quote decisions are unchanged.",
+  "evidence_note": "Shadow rules come from 55 days of recorded live quotes (6 Nov - 30 Dec 2026), a falling market: BREAK +27.5R in 256 trades (t 1.06, better than 3 shuffled-hour runs), EDGE +15.5R in 163 (t 0.75, inside the shuffle range), ASIA from 3 years of bars +0.07R/trade (t 1.46). Many ideas were tried on the same data, so live results may be smaller. Promotion rule: >= 2 months and >= 20 trades; shadow R/month above F1 and max DD not above F1 -> candidate, the user decides.",
+  "photos": "assets/dashboard_photo.jpeg and assets/dashboard_photo_2.jpeg must stay on the dashboard (user rule)."
+}

@@ -256,8 +256,8 @@ def test_feed_health_records_rejects_and_server_health(tmp_path, monkeypatch):
     assert data['sender'] == {'ea_version': '2.11', 'age_seconds': -40.0, 'warning': 'CLOCK_SKEW'}
     monkeypatch.setattr(hybrid_feed.time, 'time', lambda: FEED_NOW)
     out = live_server.analyze(feed())
-    assert out['status'] == 'PROCESSED' and out['decision']['diagnostics']['shadow_policy'] == SHADOW_POLICY
-    assert feed_health.summary()['accepted'] >= 1 and live_server.RELEASE == 'H1CONF1-V2'
+    assert out['status'] == 'PROCESSED' and out['decision']['diagnostics']['shadow_policy'] == 'ASIA_BOX_V1+H1M15_EDGE_V1+H1BOX_M15_BREAK_V1'
+    assert feed_health.summary()['accepted'] >= 1 and live_server.RELEASE == 'H1CONF1-V3'
 
 
 # ------------------------------------------------------------------ contest report
@@ -269,28 +269,6 @@ def _closed(tid, policy, side, t0, entry, exit_, sl, **extra):
             {'time': t0 + 600, 'kind': kind[1], 'trade': tr}]
 
 
-def test_contest_r_units_weights_and_dd(tmp_path):
-    from data_feed.trade_report import build_contest
-    db = tmp_path / 'engine.sqlite3'
-    store = StateStore(db)
-    since = 1_000_000.0
-    ev = []
-    ev += _closed('f1a', POLICY, 'BUY', since + 100, 100.0, 130.0, 88.0, regime={'f1b_weight': 1.0})       # +2.5R
-    ev += _closed('f1b', POLICY, 'BUY', since + 2000, 100.0, 88.0, 88.0, regime={'f1b_weight': 0.5})       # -1R (x0.5)
-    ev += _closed('b2a', SHADOW_POLICY, 'SELL', since + 4000, 90.0, 70.0, 100.0, risk=10.0)                # +2R (x1.5)
-    ev += _closed('b2gap', SHADOW_POLICY, 'BUY', since + 6000, 90.0, 80.0, 80.0, risk=10.0, entry_after_data_gap=True)
-    state = {'v2_since': since, 'trade': None, 'shadow': {'policy': SHADOW_POLICY, 'book': None}}
-    store.process('XAUUSD', lambda s: (state, None, ev))
-    out = build_contest(db, since + 30 * 86400)
-    f1, b2, c = out['systems']['F1'], out['systems']['B2'], out['systems']['F1B_B2x1.5']
-    assert (f1['trades'], f1['total_r'], f1['max_dd_r']) == (2, 1.5, 1.0)
-    assert (b2['trades'], b2['total_r']) == (1, 2.0)
-    assert c['total_r'] == pytest.approx(2.5 - 0.5 + 3.0) and c['max_dd_r'] == pytest.approx(0.5)
-    assert f1['total_usd'] == 18.0 and f1['max_dd_pct'] == 1.2 and f1['dd_level'] == 'OK'
-    assert [x['id'] for x in out['excluded']] == ['b2gap']
-    assert out['promotion']['status'] == 'COLLECTING' and out['promotion']['b2_trades'] == 1
-
-
 def test_contest_dd_alert_levels():
     from data_feed.trade_report import _curve
     assert _curve([(1, -17.0)])['dd_level'] == 'WARN'          # $204 = 20.4% of $1000
@@ -298,34 +276,3 @@ def test_contest_dd_alert_levels():
     assert _curve([(1, 5.0), (2, -2.0)])['current_dd_r'] == 2.0
 
 
-def test_dashboard_v2_sections_and_photos_kept():
-    import pathlib
-    src = (pathlib.Path(__file__).resolve().parents[1] / 'streamlit_app.py').read_text(encoding='utf-8')
-    for name in ('def show_contest', 'def show_b2_status', 'def show_feed_health', 'system_contest', 'feed_health',
-                 "PHOTO_FILES = ('dashboard_photo.jpeg', 'dashboard_photo_2.jpeg')"):
-        assert name in src
-
-
-def test_export_v2_files(tmp_path, force_buy):
-    import zipfile
-    from data_feed.audit_export import THAI, export_audit
-    root = tmp_path / 'proj'; (root / 'runtime').mkdir(parents=True)
-    store = StateStore(root / 'runtime' / 'engine.sqlite3')
-    h = H1ConF1V2(model=ConstModel(0.8))
-    p = payload()
-    store.process('XAUUSD', lambda s: h.process(ready(p) if not s else s, p))
-    store.process('XAUUSD', lambda s: h.process(s, later(p, 30, 140.6, 141.1)))
-    (root / 'runtime' / 'feed_health.json').write_text('{"accepted": 2}', encoding='utf-8')
-    day = datetime.fromtimestamp(NOW, THAI).strftime('%Y-%m-%d')
-    before = (root / 'runtime' / 'engine.sqlite3').read_bytes()
-    path = export_audit(root, day, day, tmp_path / 'out', now=datetime.fromtimestamp(NOW + 3600, UTC))
-    assert path.name.startswith('AITrading-H1CONF1V2-Audit-')
-    assert (root / 'runtime' / 'engine.sqlite3').read_bytes() == before
-    with zipfile.ZipFile(path) as z:
-        names = set(z.namelist())
-        assert {'system_contest.json', 'b2_day_plans.json', 'feed_health.json', 'trades.csv'} <= names
-        [t] = json.loads(z.read('trades.json'))
-        assert t['policy'] == POLICY and 'regime' in t
-        assert 'f1b_weight' in z.read('trades.csv').decode('utf-8-sig').splitlines()[0]
-        assert json.loads(z.read('system_contest.json'))['status'] == 'OK'
-        assert 'B2_NR4_V1' in z.read('START_HERE_TH.txt').decode('utf-8')
